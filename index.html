@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maqueta centro de rehabilitación</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: claro y técnico, como una lámina de presentación de proyecto
+   IDEA: la maqueta física sobre la mesa, vista en 3D
+   PICTURE: el modelo 3D girable ocupa la primera pantalla
+   COLOUR and TYPE: celeste cielo de fondo, tinta azul oscuro, naranja para la alerta; Outfit + Inter
+   LAYOUT: título corto, visor grande, controles y leyenda debajo */
+:root{color-scheme:light dark;--bg:light-dark(#eef4f8,#0b1726);--card:light-dark(#ffffff,#13233a);--ink:light-dark(#10223a,#e8eef5);--mute:light-dark(#4a5d75,#9fb0c4);--line:light-dark(#d3dde7,#26384f);--acc:#ff7a1a;--view:light-dark(#dce8f1,#182b45)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1240px;margin:0 auto}
+h1{font:600 clamp(28px,4vw,44px)/1.05 Outfit,system-ui,sans-serif;margin:0 0 6px;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 18px;max-width:70ch}
+.fig{position:relative;height:clamp(360px,62vh,620px);border-radius:16px;background:var(--view);overflow:hidden;touch-action:none}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.tag{position:absolute;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;background:var(--card);border:1px solid var(--line);font:500 12px Inter,sans-serif;display:flex;align-items:center;justify-content:center;pointer-events:none;color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.on{border-color:var(--ink)}
+#sim{background:var(--acc);border-color:var(--acc);color:#1a0e02}
+.leg{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px 20px;margin:6px 0 0;padding:0;list-style:none;color:var(--mute);font-size:15px}
+.leg span{display:inline-flex;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:12px;font-weight:500;align-items:center;justify-content:center;margin-right:8px}
+.note{font-size:13px;color:var(--mute);margin-top:14px}
+</style>
+</head>
+<body>
+<div class="band">
+<h1>Maqueta con Arduino</h1>
+<p class="sub">Sala de control con ventana en L, sala de terapia y área perimetral vigilada por un sensor de movimiento. Arrastra para girar y pellizca o usa la rueda para acercar.</p>
+<div class="fig" id="wrap"></div>
+<div class="row" id="views">
+<button data-v="v1" class="on">General</button>
+<button data-v="v2">Arriba</button>
+<button data-v="v3">Sala de control</button>
+<button data-v="v4">Atrás (Arduino)</button>
+<button data-v="v5">LED</button>
+<button data-v="v6">Puerta</button>
+</div>
+<div class="row"><button id="sim">Simular movimiento en el pasillo</button><button id="rfid">Pasar tarjeta RFID</button></div>
+<ul class="leg" id="leg"></ul>
+<p class="note">Componentes: Arduino UNO R4 WiFi, protoboard, pantalla LCD 16x2 I2C, LED rojo, sensor PIR HC-SR501, buzzer, botón, servomotor SG90 y lector RFID RC522.</p>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const wrap=document.getElementById('wrap');
+let W=wrap.clientWidth,H=wrap.clientHeight;
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(38,W/H,1,1000);
+const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
+r.setPixelRatio(Math.min(window.devicePixelRatio,2));r.setSize(W,H);r.setClearColor(0,0);
+wrap.appendChild(r.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x888888,0.75));
+const dl=new THREE.DirectionalLight(0xffffff,0.55);dl.position.set(30,60,40);scene.add(dl);
+const dl2=new THREE.DirectionalLight(0xffffff,0.35);dl2.position.set(-30,30,-60);scene.add(dl2);
+const M=c=>new THREE.MeshLambertMaterial({color:c});
+const GRAY=0xd5dbdb,BLUE=0x2f3d96,BLUEF=0x5866c7,GREEN=0x6cd34a,BROWN=0x6b4a3a;
+function box(x0,x1,y0,y1,z0,z1,m,edge=true){
+ const g=new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0);
+ const b=new THREE.Mesh(g,Array.isArray(m)?m.map(c=>typeof c==='number'?M(c):c):M(m));
+ b.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);scene.add(b);
+ if(edge){const e=new THREE.LineSegments(new THREE.EdgesGeometry(g),new THREE.LineBasicMaterial({color:0x555555,transparent:true,opacity:0.35}));e.position.copy(b.position);scene.add(e);}
+ return b;}
+function glass(x0,x1,y0,y1,z0,z1){
+ const g=new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0);
+ const b=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:0x9fd3ef,transparent:true,opacity:0.4}));
+ b.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);scene.add(b);
+ const e=new THREE.LineSegments(new THREE.EdgesGeometry(g),new THREE.LineBasicMaterial({color:0x2a6f97}));e.position.copy(b.position);scene.add(e);}
+const T=0.6,HT=25;
+box(-31,31,-0.6,0,-18,28,0xece7dc);
+box(-30,-5,0,0.1,-15,15,BLUEF);
+box(-5,30,0,0.1,-15,15,GREEN);
+box(-30,30,0,0.1,15,27,BROWN);
+box(-30,-5,0,HT,-15-T,-15,[GRAY,GRAY,GRAY,GRAY,BLUE,GRAY]);
+box(-5,30,0,HT,-15-T,-15,GRAY);
+box(30,30+T,0,HT,-15,15,GRAY);
+const SW=[GRAY,BLUE,GRAY,GRAY,GRAY,GRAY];
+box(-5-T/2,-5+T/2,0,HT,-15,-12,SW);
+box(-5-T/2,-5+T/2,18,HT,-12,-5,SW);
+box(-5-T/2,-5+T/2,0,HT,-5,4,SW);
+box(-5-T/2,-5+T/2,0,8,4,15,SW);
+box(-5-T/2,-5+T/2,20,HT,4,15,SW);
+glass(-5-0.15,-5+0.15,8,20,4,15);
+const door=new THREE.Group();door.position.set(-5,0,-5);
+const dm=new THREE.Mesh(new THREE.BoxGeometry(0.4,15.8,7),M(0x8a5a3b));dm.position.set(0,7.9,-3.5);door.add(dm);
+const kn=new THREE.Mesh(new THREE.SphereGeometry(0.4,12,12),M(0xc9a227));kn.position.set(0.4,8,-6.2);door.add(kn);
+const horn=new THREE.Mesh(new THREE.BoxGeometry(0.7,0.2,2.4),M(0xffffff));horn.position.set(0,15.95,-1.3);door.add(horn);
+door.rotation.y=0;scene.add(door);
+box(-6,-4,16.1,18,-8.8,-5.2,0x1f5fbf);
+box(-6.3,-3.7,17.3,17.6,-9.6,-4.4,0x1f5fbf,false);
+box(-4.7,-4.45,7,13,-3.8,0.2,0x1565c0);
+box(-4.45,-4.42,8.6,12.4,-3.3,-0.3,0x0d3c78,false);
+const rled=new THREE.Mesh(new THREE.SphereGeometry(0.25,12,12),new THREE.MeshBasicMaterial({color:0x553333}));rled.position.set(-4.35,7.6,-0.4);scene.add(rled);
+const card=new THREE.Mesh(new THREE.BoxGeometry(0.12,3.4,5.4),M(0xffffff));card.position.set(1,10,-1.8);card.visible=false;scene.add(card);
+const FW=[GRAY,GRAY,GRAY,GRAY,GRAY,BLUE];
+box(-30,-15,0,HT,15,15+T,FW);
+box(-15,-5+T/2,0,8,15,15+T,FW);
+box(-15,-5+T/2,20,HT,15,15+T,FW);
+glass(-15,-5,8,20,15.15,15.45);
+box(-14,-6,0,7,10.5,14,0xf2f2f2);
+box(-9,-6,0,7,3,10.5,0xf2f2f2);
+box(-12,-9.5,7,9.5,12.6,13,0x222222);
+box(-11.5,-8.5,0,4,6,9,0x444444);
+box(-11.5,-8.5,4,8,8.6,9,0x444444);
+box(4,20,8.6,9.4,-8,2,0xb08050);
+for(const x of [4.6,19.4])for(const z of [-7.4,1.4])box(x-0.4,x+0.4,0,8.6,z-0.4,z+0.4,0x7a5535);
+box(24,28,0.1,4,-13,-6,0x555555);
+box(24,26,4,9,-13,-12.4,0x555555);
+box(10,13,0.1,2.5,-13,-11,0xe07b39);box(15,18,0.1,2.5,-13,-11,0xe07b39);
+const AZ=-15.6;
+box(-20,-13.1,8,13.3,AZ-0.9,AZ-0.74,0x0d8f96);
+for(const [x,y] of [[-19.6,8.4],[-13.5,8.4],[-19.6,12.9],[-13.5,12.9]])box(x-0.2,x+0.2,y-0.2,y+0.2,AZ-0.74,AZ,0xbbbbbb,false);
+box(-19.4,-14.2,12.6,13.1,AZ-1.4,AZ-0.9,0x111111,false);
+box(-19.4,-14.8,8.2,8.7,AZ-1.4,AZ-0.9,0x111111,false);
+box(-13.6,-12.6,10,11.3,AZ-1.4,AZ-0.9,0xaaaaaa);
+box(-16.4,-14.6,9.4,11.2,AZ-1.15,AZ-0.9,0xdddddd);
+box(-19,-17,10,11.6,AZ-1.05,AZ-0.9,0x222222);
+const pc=document.createElement('canvas');pc.width=328;pc.height=220;const p=pc.getContext('2d');
+p.fillStyle='#f4f4f0';p.fillRect(0,0,328,220);
+p.strokeStyle='#d33';p.lineWidth=2;p.beginPath();p.moveTo(8,8);p.lineTo(320,8);p.moveTo(8,206);p.lineTo(320,206);p.stroke();
+p.strokeStyle='#33d';p.beginPath();p.moveTo(8,30);p.lineTo(320,30);p.moveTo(8,184);p.lineTo(320,184);p.stroke();
+p.fillStyle='#bbb';p.fillRect(8,106,312,8);p.fillStyle='#555';
+for(let i=0;i<30;i++){const x=14+i*10.3;for(const y of [16,23,192,199])p.fillRect(x,y,3,3);for(let j=0;j<5;j++){p.fillRect(x,44+j*11,3,3);p.fillRect(x,122+j*11,3,3);}}
+const ptex=new THREE.CanvasTexture(pc);
+box(-2,6.2,8,13.5,AZ-0.9,AZ,[0xeeeeea,0xeeeeea,0xeeeeea,0xeeeeea,0xeeeeea,new THREE.MeshLambertMaterial({map:ptex})]);
+[0xd62828,0x111111,0xf2c014,0x2aa84a,0x2a6bff,0xf07b24,0xffffff].forEach((c,i)=>{
+ const a=new THREE.Vector3(-19+i*0.85,13.05,AZ-1.4);
+ const b=new THREE.Vector3(-1+i*1.05,i<2?13.3:12.3-(i%3)*0.4,AZ-0.95);
+ const m1=new THREE.Vector3(a.x+(b.x-a.x)*0.3,15.5+i*0.25,AZ-3.2);
+ const m2=new THREE.Vector3(a.x+(b.x-a.x)*0.75,15+i*0.2,AZ-2.6);
+ scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a,m1,m2,b]),40,0.11,6,false),M(c)));});
+const bundle=new THREE.CatmullRomCurve3([new THREE.Vector3(2,13.5,AZ-0.9),new THREE.Vector3(2.5,20,AZ-1.4),new THREE.Vector3(3,HT+0.5,AZ-0.6),new THREE.Vector3(3,HT+0.6,-14.4)]);
+scene.add(new THREE.Mesh(new THREE.TubeGeometry(bundle,30,0.3,8,false),M(0x777777)));
+box(-14,-6,20.7,24.3,14.8,15,0x1b6e3a);
+const cv=document.createElement('canvas');cv.width=256;cv.height=80;const cx=cv.getContext('2d');
+const tex=new THREE.CanvasTexture(cv);
+const scr=new THREE.Mesh(new THREE.PlaneGeometry(7.1,2.6),new THREE.MeshBasicMaterial({map:tex}));scr.position.set(-10,22.5,14.75);scr.rotation.y=Math.PI;scene.add(scr);
+function lcd(a,b,alarm){cx.fillStyle=alarm?'#c94a3a':'#2f6fd6';cx.fillRect(0,0,256,80);cx.fillStyle='#ffffff';cx.font='bold 26px monospace';cx.fillText(a,8,32);cx.fillText(b,8,68);tex.needsUpdate=true;}
+lcd('SISTEMA ACTIVO','Sin movimiento',false);
+function led(x,col){
+ box(x-0.6,x+0.6,17.4,19.6,-15,-14.85,0x333333,false);
+ const m=new THREE.MeshBasicMaterial({color:col});
+ const s=new THREE.Mesh(new THREE.SphereGeometry(0.4,16,16),m);s.position.set(x,18.5,-14.55);scene.add(s);
+ const h=new THREE.Mesh(new THREE.SphereGeometry(1.1,16,16),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:0.3}));h.position.copy(s.position);scene.add(h);
+ return {m,h};}
+const red=led(-18,0xff2a2a);
+const bz=new THREE.Mesh(new THREE.CylinderGeometry(0.6,0.6,0.9,24),M(0x111111));bz.rotation.x=Math.PI/2;bz.position.set(-14.5,18.5,-14.5);scene.add(bz);
+const bzr=new THREE.Mesh(new THREE.TorusGeometry(1.2,0.08,8,32),new THREE.MeshBasicMaterial({color:0xff9a3a,transparent:true,opacity:0}));bzr.position.set(-14.5,18.5,-13.9);scene.add(bzr);
+box(-8.1,-6.9,7,7.4,4.4,5.6,0x222222);
+const cap=new THREE.Mesh(new THREE.CylinderGeometry(0.38,0.38,0.4,20),M(0xe8c22a));cap.position.set(-7.5,7.6,5);scene.add(cap);
+box(29.2,30.6,25,25.5,12.6,15,0x777777);
+box(29.2,29.6,25.5,28.7,12.6,15,0x1b6e3a);
+const dome=new THREE.Mesh(new THREE.SphereGeometry(1.15,20,20),M(0xf5f5f5));dome.position.set(29.1,27.1,13.8);dome.scale.set(0.8,1,1);scene.add(dome);
+const tip=new THREE.Vector3(28.6,26.8,14.2),tgt=new THREE.Vector3(-26,2,21);
+const dir=tgt.clone().sub(tip);const hL=dir.length();dir.normalize();
+const cg=new THREE.ConeGeometry(8,hL,32,1,true);cg.translate(0,-hL/2,0);
+const coneM=new THREE.MeshBasicMaterial({color:0xffb020,transparent:true,opacity:0.12,side:THREE.DoubleSide,depthWrite:false});
+const cone=new THREE.Mesh(cg,coneM);cone.position.copy(tip);cone.quaternion.setFromUnitVectors(new THREE.Vector3(0,-1,0),dir);scene.add(cone);
+const pts=[
+ {n:1,p:[-16.5,7,-17.2],t:'Arduino UNO R4 WiFi (pared, por fuera)'},
+ {n:2,p:[-10,26.2,14],t:'Pantalla LCD sobre la ventana'},
+ {n:3,p:[-18,21,-14.3],t:'LED rojo (por dentro)'},
+ {n:4,p:[29.4,30.5,13.8],t:'Sensor PIR en el tope del muro'},
+ {n:5,p:[-14.5,21,-14.3],t:'Buzzer (pared del fondo, por dentro)'},
+ {n:6,p:[-7.5,8.6,5],t:'Botón'},
+ {n:7,p:[-3.2,6,-10],t:'Puerta a la sala de terapia'},
+ {n:8,p:[2.1,7,-17.2],t:'Protoboard'},
+ {n:9,p:[12,11,-3],t:'Mesa'},
+ {n:10,p:[-5,20,-7],t:'Servomotor (abre la puerta)'},
+ {n:11,p:[-3.4,14.8,-1.8],t:'Lector de tarjeta RFID'}];
+const leg=document.getElementById('leg');
+pts.forEach(o=>{const d=document.createElement('div');d.className='tag';d.textContent=o.n;wrap.appendChild(d);o.el=d;o.v=new THREE.Vector3(...o.p);
+ const li=document.createElement('li');const s=document.createElement('span');s.textContent=o.n;li.appendChild(s);li.appendChild(document.createTextNode(o.t));leg.appendChild(li);});
+const ctl=new THREE.OrbitControls(cam,r.domElement);ctl.enableDamping=true;ctl.target.set(-2,6,2);ctl.maxPolarAngle=Math.PI/2.05;ctl.minDistance=15;ctl.maxDistance=190;
+const views={v1:[[55,60,90],[-2,6,2]],v2:[[0,120,6],[0,0,0]],v3:[[-25,42,-30],[-12,10,8]],v4:[[-6,20,-52],[-7,11,-15]],v5:[[-14,36,14],[-16.5,16,-15]],v6:[[32,34,8],[-5,8,-7]]};
+let goal=null,gt=null;
+cam.position.set(...views.v1[0]);
+document.querySelectorAll('#views button').forEach(b=>b.addEventListener('click',()=>{const v=views[b.dataset.v];goal=new THREE.Vector3(...v[0]);gt=new THREE.Vector3(...v[1]);document.querySelectorAll('#views button').forEach(x=>x.classList.toggle('on',x===b));}));
+let alarm=false;const sb=document.getElementById('sim');
+const lcdState=()=>lcd(alarm?'ALERTA!':'SISTEMA ACTIVO',alarm?'Mov. en pasillo':'Sin movimiento',alarm);
+sb.addEventListener('click',()=>{alarm=!alarm;sb.textContent=alarm?'Presionar botón (reconocer alarma)':'Simular movimiento en el pasillo';if(acc===null)lcdState();coneM.color.set(alarm?0xff3030:0xffb020);});
+let acc=null,accT0=0,lcdSet=false;
+document.getElementById('rfid').addEventListener('click',()=>{if(acc===null){acc=true;accT0=performance.now();lcdSet=false;}});
+function access(t){
+ if(acc===null)return;
+ const e=t-accT0;
+ card.visible=e<1400;
+ card.position.x=e<500?1-5.1*(e/500):(e<1000?-4.1:-4.1+5.1*Math.min(1,(e-1000)/400));
+ if(e>500&&!lcdSet){lcd('ACCESO OK','Abriendo puerta',false);rled.material.color.set(0x2bd44a);lcdSet=true;}
+ let a=0;
+ if(e>700&&e<1700)a=(e-700)/1000;else if(e>=1700&&e<4500)a=1;else if(e>=4500&&e<5500)a=1-(e-4500)/1000;
+ door.rotation.y=-1.35*(0.5-0.5*Math.cos(Math.PI*a));
+ if(e>=5600){acc=null;card.visible=false;door.rotation.y=0;rled.material.color.set(0x553333);lcdState();}}
+const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const vv=new THREE.Vector3();
+function loop(t){requestAnimationFrame(loop);
+ if(goal){cam.position.lerp(goal,reduce?1:0.12);ctl.target.lerp(gt,reduce?1:0.12);if(cam.position.distanceTo(goal)<0.3)goal=null;}
+ const blink=Math.floor(t/300)%2===0;
+ red.m.color.set(alarm&&blink?0xff2a2a:0x4a1010);red.h.visible=alarm&&blink;
+ coneM.opacity=alarm?0.18+0.1*Math.sin(t/150):0.12;
+ if(alarm){const k=(t%600)/600;bzr.scale.setScalar(1+k*2);bzr.material.opacity=0.8*(1-k);}else bzr.material.opacity=0;
+ access(t);
+ ctl.update();r.render(scene,cam);
+ pts.forEach(o=>{vv.copy(o.v).project(cam);o.el.style.display=vv.z<1?'flex':'none';o.el.style.left=((vv.x+1)/2*W)+'px';o.el.style.top=((1-vv.y)/2*H)+'px';});}
+requestAnimationFrame(loop);
+const ro=new ResizeObserver(()=>{W=wrap.clientWidth;H=wrap.clientHeight;cam.aspect=W/H;cam.updateProjectionMatrix();r.setSize(W,H);});
+ro.observe(wrap);
+}
+</script>
+</body>
+</html>
